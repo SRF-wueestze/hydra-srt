@@ -26,6 +26,8 @@ export const getEndpointAddressString = (endpoint: RouteEndpoint | null | undefi
       return `${getEndpointOption(endpoint, 'host') || getEndpointOption(endpoint, 'address') || 'N/A'}:${getEndpointOption(endpoint, 'port') || 'N/A'}`;
     case 'RTMP':
       return String(getEndpointOption(endpoint, 'path') || getEndpointOption(endpoint, 'location') || 'N/A');
+    case 'HLS':
+      return endpoint.id ? `/hls/${endpoint.id}/index.m3u8` : 'N/A';
     case 'NDI': {
       const selectionMode = getEndpointOption(endpoint, 'ndi_selection_mode');
       if (selectionMode === 'direct_address') {
@@ -70,6 +72,8 @@ export const renderProtocolTag = (schema: string | null | undefined): ReactNode 
       return <Tag color="cyan">UDP</Tag>;
     case 'RTMP':
       return <Tag color="purple">RTMP</Tag>;
+    case 'HLS':
+      return <Tag color="orange">HLS</Tag>;
     case 'NDI':
       return <Tag color="geekblue">NDI</Tag>;
     case 'YOUTUBE':

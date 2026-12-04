@@ -1,0 +1,22 @@
+{
+  "route_id": "route-hls-duplicate",
+  "config_revision": "revision-hls-duplicate",
+  "process_instance_id": "process-hls-duplicate",
+  "source": {
+    "id": "source",
+    "kind": "udp",
+    "udp": { "address": "127.0.0.1", "port": 5001 }
+  },
+  "destinations": [
+    {
+      "id": "hls-a",
+      "kind": "hls",
+      "hls": { "directory": "/tmp/hydra_srt/hls/shared", "target_duration_secs": 2, "playlist_length": 6 }
+    },
+    {
+      "id": "hls-b",
+      "kind": "hls",
+      "hls": { "directory": "/tmp/hydra_srt/hls/shared", "target_duration_secs": 4, "playlist_length": 3 }
+    }
+  ]
+}

@@ -2745,6 +2745,24 @@ defmodule HydraSrt.RouteHandler do
     end
   end
 
+  def sink_from_record(%{"id" => id, "schema" => "HLS"} = destination) do
+    with {:ok, directory} <- HydraSrt.Hls.directory(id) do
+      {:ok,
+       %{
+         "id" => id,
+         "name" => endpoint_display_name(destination),
+         "kind" => "hls",
+         "hls" => %{
+           "directory" => directory,
+           "target_duration_secs" => Map.get(destination, "hls_target_duration") || 2,
+           "playlist_length" => Map.get(destination, "hls_playlist_length") || 6
+         }
+       }}
+    else
+      :error -> {:error, :invalid_destination}
+    end
+  end
+
   def sink_from_record(%{"id" => id, "schema" => "NDI"} = destination) do
     case ndi_destination_payload(destination) do
       {:ok, ndi} ->

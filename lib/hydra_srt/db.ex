@@ -1621,6 +1621,8 @@ defmodule HydraSrt.Db do
       "bind_address_option" => endpoint.bind_address_option,
       "path" => endpoint.path,
       "location" => endpoint.location,
+      "hls_target_duration" => endpoint.hls_target_duration,
+      "hls_playlist_length" => endpoint.hls_playlist_length,
       "allowed_list" => Endpoint.decode_ip_access_list(endpoint.allowed_list),
       "denied_list" => Endpoint.decode_ip_access_list(endpoint.denied_list),
       "limit_access" => endpoint.limit_access || false,

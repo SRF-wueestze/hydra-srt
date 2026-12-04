@@ -1,0 +1,36 @@
+{
+  "route_id": "route-hls",
+  "config_revision": "revision-hls",
+  "process_instance_id": "process-hls",
+  "source": {
+    "id": "srt-source",
+    "name": "SRT Source",
+    "kind": "srt",
+    "srt": {
+      "uri": "srt://127.0.0.1:9000?mode=listener",
+      "mode": "listener",
+      "latency": 120
+    }
+  },
+  "destinations": [
+    {
+      "id": "hls-destination",
+      "name": "HLS Destination",
+      "kind": "hls",
+      "hls": {
+        "directory": "/tmp/hydra_srt/hls/hls-destination",
+        "target_duration_secs": 2,
+        "playlist_length": 6
+      }
+    },
+    {
+      "id": "udp-destination",
+      "name": "UDP Destination",
+      "kind": "udp",
+      "udp": {
+        "address": "239.1.1.1",
+        "port": 5000
+      }
+    }
+  ]
+}

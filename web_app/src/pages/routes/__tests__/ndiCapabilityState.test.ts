@@ -95,4 +95,9 @@ describe('protocolCapabilities', () => {
     expect(listSelectableProtocols('source').map((p) => p.schema)).toContain('YOUTUBE');
     expect(listSelectableProtocols('destination').map((p) => p.schema)).not.toContain('YOUTUBE');
   });
+
+  it('offers HLS only as a destination protocol', () => {
+    expect(listSelectableProtocols('destination').map((p) => p.schema)).toContain('HLS');
+    expect(listSelectableProtocols('source').map((p) => p.schema)).not.toContain('HLS');
+  });
 });

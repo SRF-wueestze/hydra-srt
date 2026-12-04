@@ -42,6 +42,8 @@ defmodule HydraSrt.Mcp.InputSchema do
     {"bind_address_option", :string, "Bind address option"},
     {"path", :string, "RTMP path"},
     {"location", :string, "RTMP location"},
+    {"hls_target_duration", :integer, "HLS destination segment length in seconds (1-30)"},
+    {"hls_playlist_length", :integer, "HLS destination playlist window in segments (3-120)"},
     {"allowed_list", :string_array, "Allowed IP access list (CIDR entries)"},
     {"denied_list", :string_array, "Denied IP access list (CIDR entries)"},
     {"limit_access", :boolean, "Limit IP access"}

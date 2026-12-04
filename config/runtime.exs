@@ -17,6 +17,7 @@ alias HydraSrt.Env
 # - RTMP_PORT: RTMP ingest server listen port (default 1935)
 # - PHX_CHECK_ORIGIN: WebSocket origin checks (prod default: disabled)
 # - NDI_FEATURE: enables the NDI feature (default false)
+# - HLS_OUTPUT_DIR: directory for HLS destination playlists/segments (default: system tmp dir)
 # - YOUTUBE_ENABLED: enables YouTube source resolution (default true)
 # - YOUTUBE_COOKIES_PATH: optional yt-dlp cookies file
 # - YT_DLP_PATH: optional yt-dlp executable path
@@ -27,6 +28,7 @@ end
 
 config :hydra_srt, demo_data: Env.get_boolean("DEMO_DATA", false)
 config :hydra_srt, rtmp_port: Env.get_integer("RTMP_PORT", 1935)
+config :hydra_srt, hls_output_dir: Env.get_binary("HLS_OUTPUT_DIR", nil)
 
 # NDI stays off unless NDI_FEATURE is set. Parsed to booleans here so
 # HydraSrt.Ndi.FeaturePolicy only ever reads already-typed flags.

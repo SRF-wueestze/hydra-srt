@@ -82,4 +82,62 @@ defmodule HydraSrt.Api.EndpointTest do
     assert mapped["denied_list"] == ["192.0.2.10"]
     assert mapped["limit_access"] == true
   end
+
+  test "HLS destination changeset applies defaults" do
+    changeset =
+      Endpoint.destination_changeset(%Endpoint{}, %{
+        "route_id" => Ecto.UUID.generate(),
+        "schema" => "HLS",
+        "name" => "Playout"
+      })
+
+    assert changeset.valid?
+    assert Ecto.Changeset.get_field(changeset, :hls_target_duration) == 2
+    assert Ecto.Changeset.get_field(changeset, :hls_playlist_length) == 6
+  end
+
+  test "HLS destination changeset enforces the segment and playlist ranges" do
+    base = %{"route_id" => Ecto.UUID.generate(), "schema" => "HLS"}
+
+    for {field, value} <- [
+          {"hls_target_duration", 0},
+          {"hls_target_duration", 31},
+          {"hls_playlist_length", 2},
+          {"hls_playlist_length", 121}
+        ] do
+      changeset = Endpoint.destination_changeset(%Endpoint{}, Map.put(base, field, value))
+      refute changeset.valid?, "#{field}=#{value} should be rejected"
+      assert Keyword.has_key?(changeset.errors, String.to_existing_atom(field))
+    end
+
+    changeset =
+      Endpoint.destination_changeset(
+        %Endpoint{},
+        Map.merge(base, %{"hls_target_duration" => 30, "hls_playlist_length" => 120})
+      )
+
+    assert changeset.valid?
+  end
+
+  test "HLS settings are cleared for other destinations and are not a source schema" do
+    changeset =
+      Endpoint.destination_changeset(%Endpoint{}, %{
+        "route_id" => Ecto.UUID.generate(),
+        "schema" => "UDP",
+        "address" => "127.0.0.1",
+        "port" => 5000,
+        "hls_target_duration" => 5
+      })
+
+    assert Ecto.Changeset.get_field(changeset, :hls_target_duration) == nil
+
+    source =
+      Endpoint.source_changeset(%Endpoint{}, %{
+        "route_id" => Ecto.UUID.generate(),
+        "position" => 0,
+        "schema" => "HLS"
+      })
+
+    refute source.valid?
+  end
 end

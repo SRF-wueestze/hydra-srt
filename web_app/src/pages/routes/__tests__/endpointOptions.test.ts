@@ -158,3 +158,27 @@ describe('endpointOptions', () => {
     expect(endpoint?.youtube_end_action).toBe('stop');
   });
 });
+
+describe('HLS destination payload', () => {
+  it('keeps the HLS settings for HLS destinations', () => {
+    const payload = flattenEndpointPayload({
+      schema: 'HLS',
+      hls_target_duration: 4,
+      hls_playlist_length: 10,
+    });
+
+    expect(payload?.hls_target_duration).toBe(4);
+    expect(payload?.hls_playlist_length).toBe(10);
+  });
+
+  it('drops stale HLS settings when the schema is not HLS', () => {
+    const payload = flattenEndpointPayload({
+      schema: 'UDP',
+      hls_target_duration: 4,
+      hls_playlist_length: 10,
+    });
+
+    expect(payload).not.toHaveProperty('hls_target_duration');
+    expect(payload).not.toHaveProperty('hls_playlist_length');
+  });
+});

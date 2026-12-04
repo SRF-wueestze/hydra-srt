@@ -608,6 +608,42 @@ const RouteDestEdit = ({ initialValues, onChange }: RouteDestEditProps) => {
                                         }
                                     </Form.Item>
 
+                                    {/* HLS specific options */}
+                                    <Form.Item noStyle dependencies={['schema']}>
+                                        {({ getFieldValue }) =>
+                                            getFieldValue('schema') === 'HLS' && (
+                                                <>
+                                                    <Form.Item
+                                                        label="Segment duration (seconds)"
+                                                        name="hls_target_duration"
+                                                        initialValue={2}
+                                                        extra="Segments are cut on keyframes, so this is a minimum: a source with a longer GOP produces longer segments."
+                                                        rules={[{ required: true, message: 'Please enter a segment duration' }]}
+                                                    >
+                                                        <InputNumber min={1} max={30} precision={0} style={{ width: '100%' }} />
+                                                    </Form.Item>
+                                                    <Form.Item
+                                                        label="Playlist length (segments)"
+                                                        name="hls_playlist_length"
+                                                        initialValue={6}
+                                                        extra="Number of segments listed in the playlist. Older segments are deleted from disk."
+                                                        rules={[{ required: true, message: 'Please enter a playlist length' }]}
+                                                    >
+                                                        <InputNumber min={3} max={120} precision={0} style={{ width: '100%' }} />
+                                                    </Form.Item>
+                                                    {destId && destId !== 'new' && (
+                                                        <Form.Item
+                                                            label="Playback URL"
+                                                            extra="Public link; anyone with this URL can watch while the route is running."
+                                                        >
+                                                            <Input readOnly value={`${window.location.origin}/hls/${destId}/index.m3u8`} />
+                                                        </Form.Item>
+                                                    )}
+                                                </>
+                                            )
+                                        }
+                                    </Form.Item>
+
                                     <Form.Item noStyle dependencies={['schema']}>
                                         {({ getFieldValue }) =>
                                             getFieldValue('schema') === 'NDI' && (

@@ -8,7 +8,7 @@ export type EndpointFormValues = Record<string, unknown> & NdiEndpointFields & Y
   name?: string;
   enabled?: boolean;
   node?: string;
-  schema?: 'SRT' | 'UDP' | 'RTP' | 'RTMP' | 'NDI' | 'YOUTUBE' | string;
+  schema?: 'SRT' | 'UDP' | 'RTP' | 'RTMP' | 'NDI' | 'YOUTUBE' | 'HLS' | string;
   mode?: 'caller' | 'listener' | 'rendezvous' | string;
   interface_sys_name?: string;
   address?: string;
@@ -22,6 +22,8 @@ export type EndpointFormValues = Record<string, unknown> & NdiEndpointFields & Y
   bind_address_option?: string;
   path?: string;
   location?: string;
+  hls_target_duration?: number | null;
+  hls_playlist_length?: number | null;
   latency?: number;
   authentication?: boolean;
   streamid?: string;

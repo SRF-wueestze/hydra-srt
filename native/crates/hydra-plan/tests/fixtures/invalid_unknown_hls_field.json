@@ -1,0 +1,13 @@
+{
+  "route_id": "route-hls-invalid",
+  "config_revision": "revision-hls-invalid",
+  "process_instance_id": "process-hls-invalid",
+  "source": {
+    "id": "source",
+    "kind": "udp",
+    "udp": { "address": "127.0.0.1", "port": 5001 }
+  },
+  "destinations": [
+    { "id": "hls-destination", "kind": "hls", "hls": { "directory": "/tmp/hydra_srt/hls/a", "target_duration_secs": 2, "playlist_length": 6, "uri": "https://example.com/x.m3u8" } }
+  ]
+}

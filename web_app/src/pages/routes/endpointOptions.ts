@@ -34,6 +34,8 @@ export type EndpointRecord = Record<string, unknown> & {
   bind_address_option?: EndpointValue;
   path?: EndpointValue;
   location?: EndpointValue;
+  hls_target_duration?: EndpointValue;
+  hls_playlist_length?: EndpointValue;
   'auto-reconnect'?: EndpointValue;
   'keep-listening'?: EndpointValue;
   ndi_selection_mode?: EndpointValue;
@@ -322,6 +324,11 @@ export const flattenEndpointPayload = (endpoint: EndpointRecord | null | undefin
 
   if (selectionToken) {
     normalized.selection_token = selectionToken;
+  }
+
+  if (normalized.schema !== 'HLS') {
+    delete normalized.hls_target_duration;
+    delete normalized.hls_playlist_length;
   }
 
   if (

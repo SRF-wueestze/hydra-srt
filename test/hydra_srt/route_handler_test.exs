@@ -1570,6 +1570,39 @@ defmodule HydraSrt.RouteHandlerTest do
     refute Map.has_key?(sink["srt"], "access")
   end
 
+  test "sink_from_record maps an HLS destination to a server-derived directory" do
+    id = "0b9f3a52-6a47-4c3e-9d63-2f0c6e0b1a11"
+
+    record = %{
+      "id" => id,
+      "name" => "Playout",
+      "schema" => "HLS",
+      "hls_target_duration" => 4,
+      "hls_playlist_length" => 10,
+      # Never honoured: the directory is not user-controlled.
+      "location" => "/etc"
+    }
+
+    assert {:ok, sink} = RouteHandler.sink_from_record(record)
+    assert sink["kind"] == "hls"
+    assert sink["id"] == id
+    assert sink["hls"]["target_duration_secs"] == 4
+    assert sink["hls"]["playlist_length"] == 10
+    assert {:ok, expected_dir} = HydraSrt.Hls.directory(id)
+    assert sink["hls"]["directory"] == expected_dir
+  end
+
+  test "sink_from_record applies HLS defaults and rejects non-UUID ids" do
+    id = "0b9f3a52-6a47-4c3e-9d63-2f0c6e0b1a11"
+
+    assert {:ok, sink} = RouteHandler.sink_from_record(%{"id" => id, "schema" => "HLS"})
+    assert sink["hls"]["target_duration_secs"] == 2
+    assert sink["hls"]["playlist_length"] == 6
+
+    assert {:error, :invalid_destination} =
+             RouteHandler.sink_from_record(%{"id" => "../x", "schema" => "HLS"})
+  end
+
   test "sink_from_record does not send preserved streamid to a listener pipeline" do
     record = %{
       "id" => "dest-listener",

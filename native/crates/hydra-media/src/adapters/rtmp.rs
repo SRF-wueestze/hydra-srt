@@ -534,7 +534,7 @@ fn try_link_destination_pad(
     Ok(())
 }
 
-fn caps_for_pad(pad: &gst::Pad) -> Option<gst::Caps> {
+pub(crate) fn caps_for_pad(pad: &gst::Pad) -> Option<gst::Caps> {
     if let Some(caps) = pad.current_caps() {
         if !caps.is_empty() {
             return Some(caps);
@@ -544,7 +544,7 @@ fn caps_for_pad(pad: &gst::Pad) -> Option<gst::Caps> {
     (!caps.is_empty()).then_some(caps)
 }
 
-fn parser_for_caps(caps: &gst::Caps) -> Option<gst::Element> {
+pub(crate) fn parser_for_caps(caps: &gst::Caps) -> Option<gst::Element> {
     let structure = caps.structure(0)?;
     let parser_name = match structure.name().as_str() {
         "video/x-h264" => "h264parse",
@@ -564,7 +564,7 @@ fn parser_for_caps(caps: &gst::Caps) -> Option<gst::Element> {
     gst::ElementFactory::make(parser_name).build().ok()
 }
 
-fn configure_parser(parser: &gst::Element) {
+pub(crate) fn configure_parser(parser: &gst::Element) {
     if parser.has_property("config-interval", None) {
         parser.set_property("config-interval", -1_i32);
     }

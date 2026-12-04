@@ -1118,6 +1118,184 @@ impl RtmpEndpoint {
     }
 }
 
+/// Segments kept on disk beyond the playlist window, so a player that is a little behind the
+/// live edge can still fetch the segments its (slightly older) playlist copy points at.
+pub const HLS_SEGMENT_RETENTION_MARGIN: u32 = 3;
+
+/// HLS segment target duration in whole seconds (inclusive `1..=30`).
+///
+/// GStreamer's `hlssink2` only takes whole seconds. Segments are cut on the first keyframe at or
+/// after this duration, so the real duration can exceed it when the source GOP is longer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
+pub struct HlsSegmentSeconds(u32);
+
+impl HlsSegmentSeconds {
+    pub fn new(value: u64) -> Result<Self, ConfigError> {
+        if (1..=30).contains(&value) {
+            Ok(Self(value as u32))
+        } else {
+            Err(ConfigError::OutOfBounds {
+                field: "target_duration_secs",
+                value,
+                min: 1,
+                max: 30,
+            })
+        }
+    }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl TryFrom<u64> for HlsSegmentSeconds {
+    type Error = ConfigError;
+
+    fn try_from(value: u64) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<HlsSegmentSeconds> for u64 {
+    fn from(value: HlsSegmentSeconds) -> Self {
+        u64::from(value.get())
+    }
+}
+
+/// Number of segments listed in the HLS playlist (inclusive `3..=120`).
+///
+/// RFC 8216 section 6.3.3 asks live playlists to hold at least three target durations of media.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
+pub struct HlsPlaylistLength(u32);
+
+impl HlsPlaylistLength {
+    pub fn new(value: u64) -> Result<Self, ConfigError> {
+        if (3..=120).contains(&value) {
+            Ok(Self(value as u32))
+        } else {
+            Err(ConfigError::OutOfBounds {
+                field: "playlist_length",
+                value,
+                min: 3,
+                max: 120,
+            })
+        }
+    }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl TryFrom<u64> for HlsPlaylistLength {
+    type Error = ConfigError;
+
+    fn try_from(value: u64) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<HlsPlaylistLength> for u64 {
+    fn from(value: HlsPlaylistLength) -> Self {
+        u64::from(value.get())
+    }
+}
+
+/// Absolute directory a HLS destination writes its playlist and segments into.
+///
+/// The control plane derives this path and never takes it from an operator. It is still checked
+/// here because it becomes part of a printf-style GStreamer `location` pattern (so `%` is
+/// rejected) and because a `..` component would let a bad value escape its intended root.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct HlsOutputDir(String);
+
+impl HlsOutputDir {
+    pub fn new(value: impl Into<String>) -> Result<Self, ConfigError> {
+        let value = value.into();
+        let path = std::path::Path::new(&value);
+        let has_name = path
+            .components()
+            .any(|component| matches!(component, std::path::Component::Normal(_)));
+        let escapes = path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir));
+        let valid = path.is_absolute()
+            && has_name
+            && !escapes
+            && !value.contains('%')
+            && !value.chars().any(char::is_control);
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(ConfigError::InvalidPath {
+                field: "directory",
+                value,
+            })
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for HlsOutputDir {
+    type Error = ConfigError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<HlsOutputDir> for String {
+    fn from(value: HlsOutputDir) -> Self {
+        value.0
+    }
+}
+
+/// HLS output: segments and a playlist written into a local directory.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HlsDestination {
+    directory: HlsOutputDir,
+    target_duration_secs: HlsSegmentSeconds,
+    playlist_length: HlsPlaylistLength,
+}
+
+impl HlsDestination {
+    pub fn new(
+        directory: HlsOutputDir,
+        target_duration_secs: HlsSegmentSeconds,
+        playlist_length: HlsPlaylistLength,
+    ) -> Self {
+        Self {
+            directory,
+            target_duration_secs,
+            playlist_length,
+        }
+    }
+
+    pub fn directory(&self) -> &HlsOutputDir {
+        &self.directory
+    }
+
+    pub const fn target_duration_secs(&self) -> HlsSegmentSeconds {
+        self.target_duration_secs
+    }
+
+    pub const fn playlist_length(&self) -> HlsPlaylistLength {
+        self.playlist_length
+    }
+
+    /// Segments kept on disk: the playlist window plus [`HLS_SEGMENT_RETENTION_MARGIN`].
+    pub const fn max_files(&self) -> u32 {
+        self.playlist_length.get() + HLS_SEGMENT_RETENTION_MARGIN
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SourceEndpoint {
@@ -1236,6 +1414,12 @@ pub enum DestinationEndpoint {
         name: String,
         rtmp: RtmpEndpoint,
     },
+    Hls {
+        id: String,
+        #[serde(default)]
+        name: String,
+        hls: HlsDestination,
+    },
 }
 
 impl DestinationEndpoint {
@@ -1245,7 +1429,8 @@ impl DestinationEndpoint {
             | Self::Srt { id, .. }
             | Self::Udp { id, .. }
             | Self::Rtp { id, .. }
-            | Self::Rtmp { id, .. } => id,
+            | Self::Rtmp { id, .. }
+            | Self::Hls { id, .. } => id,
         }
     }
 
@@ -1255,7 +1440,8 @@ impl DestinationEndpoint {
             | Self::Srt { name, .. }
             | Self::Udp { name, .. }
             | Self::Rtp { name, .. }
-            | Self::Rtmp { name, .. } => name,
+            | Self::Rtmp { name, .. }
+            | Self::Hls { name, .. } => name,
         }
     }
 
@@ -1270,6 +1456,7 @@ impl DestinationEndpoint {
             Self::Udp { .. } => Some(LegacyKind::Udp),
             Self::Rtp { .. } => Some(LegacyKind::Rtp),
             Self::Rtmp { .. } => Some(LegacyKind::Rtmp),
+            Self::Hls { .. } => None,
         }
     }
 }
@@ -1304,6 +1491,8 @@ pub enum ConfigError {
     InvalidNdiLocator,
     #[error("invalid {scheme} URI: {value}")]
     InvalidUri { scheme: &'static str, value: String },
+    #[error("invalid {field}: {value}")]
+    InvalidPath { field: &'static str, value: String },
     #[error("invalid host address: {value}")]
     InvalidHostAddress { value: String },
     #[error("invalid interface name: {value}")]
@@ -1407,8 +1596,10 @@ fn is_loopback_host(authority: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse, ConfigError, HlsEndAction, HlsUri, HostAddress, NdiBandwidth, NdiColorFormat,
+        parse, ConfigError, DestinationEndpoint, HlsDestination, HlsEndAction, HlsOutputDir,
+        HlsPlaylistLength, HlsSegmentSeconds, HlsUri, HostAddress, NdiBandwidth, NdiColorFormat,
         NdiTimestampMode, Pbkeylen, Port, ProgramNumber, SrtMode, SrtUri,
+        HLS_SEGMENT_RETENTION_MARGIN,
     };
     use crate::{plan, ErrorCode};
 
@@ -1417,6 +1608,7 @@ mod tests {
         include_str!("../tests/fixtures/valid_ndi_two_destinations.json"),
         include_str!("../tests/fixtures/valid_ndi_audio_only.json"),
         include_str!("../tests/fixtures/valid_legacy_srt_to_srt_udp.json"),
+        include_str!("../tests/fixtures/valid_srt_to_hls.json"),
     ];
 
     const INVALID_PARSE_FIXTURES: &[&str] = &[
@@ -1434,6 +1626,11 @@ mod tests {
         include_str!("../tests/fixtures/invalid_unknown_srt_field.json"),
         include_str!("../tests/fixtures/invalid_srt_udp_only_field.json"),
         include_str!("../tests/fixtures/invalid_null_endpoint_name.json"),
+        include_str!("../tests/fixtures/invalid_hls_relative_directory.json"),
+        include_str!("../tests/fixtures/invalid_hls_parent_directory.json"),
+        include_str!("../tests/fixtures/invalid_hls_playlist_length.json"),
+        include_str!("../tests/fixtures/invalid_hls_segment_duration.json"),
+        include_str!("../tests/fixtures/invalid_unknown_hls_field.json"),
     ];
 
     #[test]
@@ -1559,6 +1756,70 @@ mod tests {
         assert!(HostAddress::new("127.0.0.1").is_ok());
         assert_eq!(SrtMode::Caller.as_str(), "caller");
         assert_eq!(HlsEndAction::default(), HlsEndAction::Stop);
+    }
+
+    #[test]
+    fn hls_destination_validates_every_field() {
+        assert!(HlsOutputDir::new("/tmp/hydra_srt/hls/abc").is_ok());
+        assert!(HlsOutputDir::new("/tmp/with space/hls").is_ok());
+        for bad in [
+            "",
+            "/",
+            "relative/dir",
+            "./dir",
+            "/tmp/../etc",
+            "/tmp/100%/hls",
+            "/tmp/new\nline",
+        ] {
+            assert!(
+                matches!(
+                    HlsOutputDir::new(bad),
+                    Err(ConfigError::InvalidPath {
+                        field: "directory",
+                        ..
+                    })
+                ),
+                "{bad:?} must be rejected"
+            );
+        }
+
+        assert!(HlsSegmentSeconds::new(0).is_err());
+        assert_eq!(HlsSegmentSeconds::new(1).unwrap().get(), 1);
+        assert_eq!(HlsSegmentSeconds::new(30).unwrap().get(), 30);
+        assert!(HlsSegmentSeconds::new(31).is_err());
+
+        assert!(HlsPlaylistLength::new(2).is_err());
+        assert_eq!(HlsPlaylistLength::new(3).unwrap().get(), 3);
+        assert_eq!(HlsPlaylistLength::new(120).unwrap().get(), 120);
+        assert!(HlsPlaylistLength::new(121).is_err());
+    }
+
+    #[test]
+    fn hls_destination_keeps_segments_beyond_the_playlist_window() {
+        let destination = HlsDestination::new(
+            HlsOutputDir::new("/tmp/hydra_srt/hls/a").unwrap(),
+            HlsSegmentSeconds::new(2).unwrap(),
+            HlsPlaylistLength::new(6).unwrap(),
+        );
+        assert_eq!(destination.max_files(), 6 + HLS_SEGMENT_RETENTION_MARGIN);
+        assert!(destination.max_files() > destination.playlist_length().get());
+    }
+
+    #[test]
+    fn hls_destination_parses_from_the_wire_shape() {
+        let config = parse(include_str!("../tests/fixtures/valid_srt_to_hls.json")).unwrap();
+        let DestinationEndpoint::Hls { id, name, hls } = &config.destinations[0] else {
+            panic!("expected HLS destination");
+        };
+        assert_eq!(id, "hls-destination");
+        assert_eq!(name, "HLS Destination");
+        assert_eq!(
+            hls.directory().as_str(),
+            "/tmp/hydra_srt/hls/hls-destination"
+        );
+        assert_eq!(hls.target_duration_secs().get(), 2);
+        assert_eq!(hls.playlist_length().get(), 6);
+        assert_eq!(config.destinations[0].legacy_kind(), None);
     }
 
     #[test]

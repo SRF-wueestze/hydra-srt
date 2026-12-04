@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use hydra_plan::{
-    BranchPlan, BranchTracks, ErrorCode, GraphPlan, LegacyKind, NdiDestination, NdiSource,
-    ProgramNumber, RequiredMedia, SinkAdapterPlan, SourceAdapterPlan,
+    BranchPlan, BranchTracks, ErrorCode, GraphPlan, HlsDestination, LegacyKind, NdiDestination,
+    NdiSource, ProgramNumber, RequiredMedia, SinkAdapterPlan, SourceAdapterPlan,
 };
 
 use crate::adapters::ndi_source::NdiTrack;
-use crate::adapters::{hls, ndi_sink, ndi_source, rtmp, rtp, srt, udp};
+use crate::adapters::{hls, hls_sink, ndi_sink, ndi_source, rtmp, rtp, srt, udp};
 use crate::branch::{configure_queue, profiles_for, BranchHandle, QueueProfiles};
 use crate::events::{EndpointDirection, EventSink, Transport};
 use crate::lifecycle::{FailureReason, PipelineLifecycleEmitter};
@@ -685,7 +685,61 @@ fn build_destination_bin(
             rtmp::configure_sink(&sink);
             finish_program_destination(branch_index, branch, sink, LegacyKind::Rtmp, writer, false)
         }
+        SinkAdapterPlan::Hls { config, .. } => {
+            build_hls_destination_bin(branch_index, branch, config, writer)
+        }
     }
+}
+
+/// HLS writes segments to disk instead of to a network sink, so it has no `LegacyKind` and
+/// builds its own bin: `queue -> parsebin -> hlssink2` (see `hls_sink`).
+fn build_hls_destination_bin(
+    branch_index: usize,
+    branch: &BranchPlan,
+    config: &HlsDestination,
+    writer: Arc<Mutex<Box<dyn StatsWriter>>>,
+) -> Result<DestinationBuild, BuildError> {
+    let bin_name = destination_bin_name(branch_index, &branch.endpoint_id);
+    let bin = gst::Bin::with_name(&bin_name);
+    let queue = make_element("queue", "branch queue")?;
+    let QueueProfiles::Program(profile) = profiles_for(branch.queue) else {
+        return Err(BuildError::new(
+            ErrorCode::ConfigInvalid,
+            "HLS destination requires a program queue profile",
+        ));
+    };
+    configure_queue(&queue, profile);
+
+    hls_sink::build_destination_contents(&bin, &queue, config, writer).map_err(hls_sink_error)?;
+
+    let sink_pad = queue
+        .static_pad("sink")
+        .ok_or_else(|| BuildError::new(ErrorCode::LinkFailed, "queue has no sink pad"))?;
+    let ghost = gst::GhostPad::builder_with_target(&sink_pad)
+        .map_err(runtime_build_error)?
+        .name("sink")
+        .build();
+    bin.add_pad(&ghost).map_err(runtime_build_error)?;
+
+    let metrics = destination_metrics(
+        Some(branch.endpoint_id.clone()),
+        non_empty_name(&branch.endpoint_name),
+        Some("HLS".to_string()),
+        "hlssink2",
+        None,
+    );
+    if let Some(src_pad) = queue.static_pad("src") {
+        add_destination_metrics_probe(&src_pad, metrics.clone());
+    }
+
+    Ok(DestinationBuild {
+        bin,
+        input_pads: vec![(MediaLane::Program, ghost.upcast())],
+        metrics,
+        // hlssink2 pads are requested lazily inside the destination bin and go away with it.
+        requested_pads: Vec::new(),
+        srt_health: None,
+    })
 }
 
 fn finish_program_destination(
@@ -980,6 +1034,7 @@ fn endpoint_descriptor_for_branch(branch: &BranchPlan, bin: &gst::Bin) -> Endpoi
             SinkAdapterPlan::Srt { .. } => Transport::Srt,
             SinkAdapterPlan::Udp { .. } => Transport::Udp,
             SinkAdapterPlan::Rtmp { .. } => Transport::Rtmp,
+            SinkAdapterPlan::Hls { .. } => Transport::Hls,
             SinkAdapterPlan::Ndi { .. } => Transport::Ndi,
         },
     }
@@ -1029,6 +1084,10 @@ fn rtmp_adapter_error(error: rtmp::RtmpAdapterError) -> BuildError {
 }
 
 fn hls_adapter_error(error: hls::HlsAdapterError) -> BuildError {
+    BuildError::new(error.code(), error.detail())
+}
+
+fn hls_sink_error(error: hls_sink::HlsSinkError) -> BuildError {
     BuildError::new(error.code(), error.detail())
 }
 

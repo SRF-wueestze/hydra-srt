@@ -33,8 +33,19 @@ defmodule HydraSrt.Api.Endpoint do
   @ndi_max_queue_length_min 1
   @ndi_max_queue_length_max 64
   @source_schemas ~w(SRT UDP RTP RTMP NDI YOUTUBE)
-  @destination_schemas ~w(SRT UDP RTMP NDI)
+  @destination_schemas ~w(SRT UDP RTMP NDI HLS)
   @program_source_schemas ~w(SRT UDP RTP)
+
+  # HLS destination: segment length in whole seconds (hlssink2 only takes whole seconds) and
+  # the number of segments advertised in the playlist. Mirrors hydra-plan `HlsSegmentSeconds`
+  # and `HlsPlaylistLength`.
+  @hls_fields [:hls_target_duration, :hls_playlist_length]
+  @hls_target_duration_default 2
+  @hls_target_duration_min 1
+  @hls_target_duration_max 30
+  @hls_playlist_length_default 6
+  @hls_playlist_length_min 3
+  @hls_playlist_length_max 120
 
   @ndi_fields [
     :ndi_source_name,
@@ -214,6 +225,10 @@ defmodule HydraSrt.Api.Endpoint do
     field :youtube_info_updated_at, :utc_datetime
     field :youtube_end_action, :string
 
+    # HLS destination settings (nullable; cleared for non-HLS schemas).
+    field :hls_target_duration, :integer
+    field :hls_playlist_length, :integer
+
     # Normalized bind tuple for DB uniqueness.
     field :bind_interface, :string
     field :bind_address, :string
@@ -267,6 +282,7 @@ defmodule HydraSrt.Api.Endpoint do
     |> validate_rtmp_required_fields()
     |> validate_ndi_fields()
     |> validate_youtube_fields()
+    |> validate_hls_fields()
     |> validate_number(:position, greater_than_or_equal_to: 0)
     |> put_bind_target_fields()
     |> unique_constraint([:route_id, :position, :type], name: @source_unique_constraint)
@@ -299,6 +315,7 @@ defmodule HydraSrt.Api.Endpoint do
     |> validate_rtmp_required_fields()
     |> validate_ndi_fields()
     |> validate_youtube_fields()
+    |> validate_hls_fields()
     |> put_bind_target_fields()
     |> unique_constraint([:route_id, :position, :type], name: @source_unique_constraint)
     |> unique_constraint(:bind_port,
@@ -366,7 +383,7 @@ defmodule HydraSrt.Api.Endpoint do
         :stopped_at,
         :last_probe_at,
         :last_failure_at
-      ] ++ @ndi_cast_fields ++ @youtube_fields
+      ] ++ @ndi_cast_fields ++ @youtube_fields ++ @hls_fields
     )
   end
 
@@ -420,6 +437,33 @@ defmodule HydraSrt.Api.Endpoint do
       changeset
     else
       put_change(changeset, :program_number, nil)
+    end
+  end
+
+  @doc """
+  Applies defaults and range checks to the HLS destination settings; any other schema, and
+  every source, has them cleared so a stale value never leaks into another endpoint kind.
+  """
+  @spec validate_hls_fields(Ecto.Changeset.t()) :: Ecto.Changeset.t()
+  def validate_hls_fields(changeset) do
+    case {get_field(changeset, :schema), get_field(changeset, :type)} do
+      {"HLS", "destination"} ->
+        changeset
+        |> put_default_endpoint_field(:hls_target_duration, @hls_target_duration_default)
+        |> put_default_endpoint_field(:hls_playlist_length, @hls_playlist_length_default)
+        |> validate_number(:hls_target_duration,
+          greater_than_or_equal_to: @hls_target_duration_min,
+          less_than_or_equal_to: @hls_target_duration_max
+        )
+        |> validate_number(:hls_playlist_length,
+          greater_than_or_equal_to: @hls_playlist_length_min,
+          less_than_or_equal_to: @hls_playlist_length_max
+        )
+
+      _ ->
+        changeset
+        |> put_change(:hls_target_duration, nil)
+        |> put_change(:hls_playlist_length, nil)
     end
   end
 

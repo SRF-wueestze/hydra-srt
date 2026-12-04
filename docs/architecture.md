@@ -42,6 +42,17 @@ native adapter use the same MPEG-TS program branches for HLS input while keeping
 YouTube-specific URL resolution, refresh, cookies, and error handling in the
 Elixir control plane.
 
+### HLS output
+
+An `HLS` destination (`schema: "HLS"`, `hls_target_duration` 1-30 s, `hls_playlist_length`
+3-120 segments) reaches the native process as `kind: "hls"` with a directory the Elixir
+side derives from `HLS_OUTPUT_DIR` and the destination id; the directory is never taken from
+API input. The destination branch is `queue -> parsebin -> parser -> hlssink2`, with the
+`hlssink2` audio/video pads requested lazily as `parsebin` exposes streams, so audio-only and
+video-only programs work. The queue is leaky so a slow disk cannot back-pressure the tee and
+the other destinations. `HlsController` serves the files read-only and publicly at
+`/hls/:destination_id/:file`; only `index.m3u8` and `segmentNNNNN.ts` are served.
+
 ## Process Architecture
 
 ### Supervision Tree

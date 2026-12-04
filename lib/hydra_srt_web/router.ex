@@ -27,6 +27,12 @@ defmodule HydraSrtWeb.Router do
     get "/", MetricsController, :index
   end
 
+  # Public playback of HLS destinations; the destination UUID is the capability.
+  scope "/hls", HydraSrtWeb do
+    get "/:destination_id/:file", HlsController, :show
+    options "/:destination_id/:file", HlsController, :options
+  end
+
   scope "/api", HydraSrtWeb do
     pipe_through :api
 

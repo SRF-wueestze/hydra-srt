@@ -39,11 +39,20 @@ default and needs a resolver binary the operator installs: see [docs/youtube.md]
 
 | Transport | Input | Output |
 | --------- | ----- | ------ |
-| HLS       | —     | —      |
+| HLS       | ✔ (YouTube sources only) | ✔ (see below) |
 | WebRTC    | —     | —      |
 | MoQ       | —     | —      |
 
 ### Capabilities
+
+HLS output remuxes the route MPEG-TS stream into `index.m3u8` plus `segmentNNNNN.ts` files
+without decoding (H.264/H.265 video and AAC/MP3 audio). Segments are cut on keyframes, so
+the segment length you set is a minimum: a source with a longer GOP produces longer segments.
+Playback is served at `/hls/<destination id>/index.m3u8`. This URL is public and the
+destination UUID is the only secret, so treat it like a bearer link. Files live under
+`HLS_OUTPUT_DIR` on the local disk of the node; this is an origin for a CDN or reverse
+proxy, not clustered storage. Restarting a route resets the playlist, including the
+media sequence, and clears its old segments.
 
 RTMP output remuxes the route MPEG-TS stream to FLV without decoding. It supports codecs accepted by GStreamer's FLV muxer, such as H.264 video and AAC/MP3 audio.
 

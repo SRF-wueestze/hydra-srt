@@ -255,7 +255,10 @@ defmodule HydraSrt.Api do
 
   """
   def delete_destination(%Endpoint{} = destination) do
-    Repo.delete(destination)
+    with {:ok, deleted} <- Repo.delete(destination) do
+      if deleted.schema == "HLS", do: HydraSrt.Hls.cleanup(deleted.id)
+      {:ok, deleted}
+    end
   end
 
   @doc """
@@ -402,6 +405,8 @@ defmodule HydraSrt.Api do
     "bind_address_option",
     "path",
     "location",
+    "hls_target_duration",
+    "hls_playlist_length",
     "program_number",
     "node",
     "started_at",

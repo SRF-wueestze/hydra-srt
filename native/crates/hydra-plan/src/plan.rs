@@ -4,8 +4,8 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::config::{
-    ConfigError, DestinationEndpoint, HlsSource, LegacyKind, NdiDestination, NdiSource,
-    RouteConfig, RtmpEndpoint, SourceEndpoint, SrtDestination, SrtSource, UdpEndpoint,
+    ConfigError, DestinationEndpoint, HlsDestination, HlsSource, LegacyKind, NdiDestination,
+    NdiSource, RouteConfig, RtmpEndpoint, SourceEndpoint, SrtDestination, SrtSource, UdpEndpoint,
 };
 use crate::reason::ErrorCode;
 use crate::representations::{BranchTracks, MediaKind, RequiredMedia, TrackNeed};
@@ -76,6 +76,10 @@ pub enum SinkAdapterPlan {
     },
     Rtmp {
         config: RtmpEndpoint,
+        media: MediaKind,
+    },
+    Hls {
+        config: HlsDestination,
         media: MediaKind,
     },
 }
@@ -149,12 +153,25 @@ fn validate_envelope(config: &RouteConfig) -> Result<(), PlanError> {
 
     let mut endpoint_ids = HashSet::with_capacity(config.destinations.len() + 1);
     endpoint_ids.insert(config.source.id());
+    let mut hls_directories = HashSet::new();
     for destination in &config.destinations {
         if !endpoint_ids.insert(destination.id()) {
             return Err(PlanError::new(
                 ErrorCode::ConfigInvalid,
                 format!("duplicate endpoint id: {}", destination.id()),
             ));
+        }
+        // Two HLS outputs in one directory would overwrite each other's playlist and segments.
+        if let DestinationEndpoint::Hls { hls, .. } = destination {
+            if !hls_directories.insert(hls.directory().as_str()) {
+                return Err(PlanError::new(
+                    ErrorCode::ConfigInvalid,
+                    format!(
+                        "destination {}: HLS directory is already used by another destination",
+                        destination.id()
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -347,6 +364,17 @@ fn program_branch_plan(destination: &DestinationEndpoint) -> Result<BranchPlan, 
             },
             queue: QueueClass::LegacyProgramLeaky,
         }),
+        // Leaky: a slow or stalled disk must drop data for this branch instead of
+        // back-pressuring the shared tee and with it every other destination.
+        DestinationEndpoint::Hls { id, name, hls } => Ok(BranchPlan {
+            endpoint_id: id.clone(),
+            endpoint_name: name.clone(),
+            adapter: SinkAdapterPlan::Hls {
+                config: hls.clone(),
+                media: MediaKind::MpegTsProgram,
+            },
+            queue: QueueClass::LegacyProgramLeaky,
+        }),
     }
 }
 
@@ -367,6 +395,7 @@ impl SinkAdapterPlan {
     pub const fn legacy_kind(&self) -> Option<LegacyKind> {
         match self {
             Self::Ndi { .. } => None,
+            Self::Hls { .. } => None,
             Self::Srt { .. } => Some(LegacyKind::Srt),
             Self::Udp { .. } => Some(LegacyKind::Udp),
             Self::Rtmp { .. } => Some(LegacyKind::Rtmp),
@@ -393,6 +422,10 @@ mod tests {
             (
                 include_str!("../tests/fixtures/invalid_rtp_destination.json"),
                 ErrorCode::UnsupportedGraph,
+            ),
+            (
+                include_str!("../tests/fixtures/invalid_hls_duplicate_directory.json"),
+                ErrorCode::ConfigInvalid,
             ),
         ];
 
@@ -490,6 +523,46 @@ mod tests {
         assert_eq!(
             serde_json::to_string_pretty(&graph).unwrap(),
             include_str!("../tests/fixtures/snapshot_ndi_audio_plan.json").trim()
+        );
+    }
+
+    #[test]
+    fn hls_destination_plans_a_leaky_program_branch() {
+        let config = parse(include_str!("../tests/fixtures/valid_srt_to_hls.json")).unwrap();
+        let graph = plan(&config).unwrap();
+        let hls_branch = &graph.branches[0];
+        assert_eq!(hls_branch.endpoint_id, "hls-destination");
+        assert_eq!(hls_branch.queue, QueueClass::LegacyProgramLeaky);
+        assert!(matches!(
+            &hls_branch.adapter,
+            crate::SinkAdapterPlan::Hls {
+                media: crate::MediaKind::MpegTsProgram,
+                ..
+            }
+        ));
+        assert_eq!(hls_branch.adapter.legacy_kind(), None);
+        // The other destination in the same route keeps its own queue class.
+        assert_eq!(graph.branches[1].queue, QueueClass::LegacyProgram);
+    }
+
+    #[test]
+    fn hls_destination_cannot_join_an_ndi_route() {
+        let fixture = r#"{
+          "route_id":"r","config_revision":"c","process_instance_id":"p",
+          "source":{"id":"s","kind":"ndi","ndi":{
+            "source_name":"MACHINE (CHANNEL)","url_address":null,
+            "receiver_name":"Hydra","bandwidth":"highest","color_format":"uyvy-bgra",
+            "timestamp_mode":"auto","media_policy":"video_only",
+            "connect_timeout_ms":10000,"receive_timeout_ms":5000,
+            "track_discovery_timeout_ms":10000,"max_queue_length":4
+          }},
+          "destinations":[{"id":"d","kind":"hls","hls":{
+            "directory":"/tmp/hydra_srt/hls/d","target_duration_secs":2,"playlist_length":6
+          }}]
+        }"#;
+        assert_eq!(
+            plan(&parse(fixture).unwrap()).unwrap_err().code(),
+            ErrorCode::UnsupportedGraph
         );
     }
 
